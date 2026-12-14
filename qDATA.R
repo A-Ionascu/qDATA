@@ -257,7 +257,7 @@ if(interactive()){
                            h4("`Summary statistics` tab:"),
                            h5("SD = standard deviation"),
                            h5("SE = standard error"),
-                           h5(HTML(paste0("CI-lower/upper = confidence interval values calculated as mean &#177 SE"))),
+                           h5(HTML(paste0("CI-lower/upper = 95% confidence interval values"))),
                            h5("IQR = interquartile range"),
                            br(),
                            h4("`Two samples testing` tab:"),
@@ -327,11 +327,11 @@ if(interactive()){
     # declare CI function
     # CI lower
     CI_lower <- function(x){
-      ci_lower <- mean(x) - SE(x)
+      ci_lower <- mean(x) - qt(0.975, length(x) - 1) * SE(x)
       return(ci_lower)}
     # CI upper
     CI_upper <- function(x){
-      ci_upper <- mean(x) + SE(x)
+      ci_upper <-mean(x) + qt(0.975, length(x) - 1) * SE(x)
       return(ci_upper)} 
     
     # declare decimals function
@@ -370,7 +370,7 @@ if(interactive()){
             iteration <<- data.frame(matrix(NA, nrow=max(geneGOI$RT)*max(HK$RT), ncol=max(geneGOI$RB)+3))
             colnames(iteration) <<- c("group","case","gene", rep(c("Dct.RB."), times=max(geneGOI$RB)))}
           if(max(geneGOI$RB) > max(HK$RB)){
-            iteration <<- data.frame(matrix(NA, nrow=max(gene$RT)*max(HK$RT), ncol=max(HK$RB)+3))
+            iteration <<- data.frame(matrix(NA, nrow=max(geneGOI$RT)*max(HK$RT), ncol=max(HK$RB)+3))
             colnames(iteration) <<- c("group","case","gene", rep(c("Dct.RB."), times=max(HK$RB)))}
           if(max(geneGOI$RB) < max(HK$RB)){
             iteration <<- data.frame(matrix(NA, nrow=max(geneGOI$RT)*max(HK$RT), ncol=max(geneGOI$RB)+3))
@@ -870,7 +870,7 @@ if(interactive()){
         iteration <- iteration[!is.na(iteration)]
         
         #a <- rnorm(100,mean=mean(iteration),sd=sd(iteration))
-        ks <- ks.test(unique(floor(iteration)), "pnorm", mean=mean(iteration), sd=sd(iteration))
+        ks <- lillie.test(iteration)
         sw <- shapiro.test(iteration)
         ad <- ad.test(iteration)
         #jb <- jarque.bera.test(iteration)
@@ -879,7 +879,7 @@ if(interactive()){
         normality_table[rand[i],2] <- paste(ks$method)
         normality_table[rand[i],3] <- paste("D = ", decimals(ks$statistic,decVal()))
         normality_table[rand[i],4] <- paste(decimals(ks$p.value,5))
-        if(ks$p.value < pval()){ normality_table[rand[i],5] <- paste("Parametric") }
+        if(ks$p.value > pval()){ normality_table[rand[i],5] <- paste("Parametric") }
         else{ normality_table[rand[i],5] <- paste("Nonparametric") }
         
         # Shapiro-Wilk
@@ -893,7 +893,7 @@ if(interactive()){
         normality_table[rand[i]+2,2] <- paste(ad$method)
         normality_table[rand[i]+2,3] <- paste("A" %p% supsc("2")," = ", decimals(ad$statistic,decVal()))
         normality_table[rand[i]+2,4] <- paste(decimals(ad$p.value,5))
-        if(sw$p.value > pval()){  normality_table[rand[i]+2,5] <- paste("Parametric") }
+        if(ad$p.value > pval()){  normality_table[rand[i]+2,5] <- paste("Parametric") }
         else{ normality_table[rand[i]+2,5] <- paste("Nonparametric") }
         
         # Jarque-Bera
@@ -1808,17 +1808,21 @@ if(interactive()){
       colnames(FCtable) <- c("Comparison","Type","FC","Median","SD","Variance","SE","CI-lower","CI-upper","IQR","Minimum","Maximum")
       
       for(i in seq(1, ncol(DDct_table),1)){
+        ddct <- na.omit(DDct_table[,i])
+        m  <- mean(ddct)
+        se <- SE(ddct)
+        
         FCtable$Comparison[i] <- paste(colnames(DDct_table)[i])
-        FCtable$FC[i] <- 2^(-mean(na.omit(DDct_table[,i])))
-        FCtable$Median[i] <- 2^(-median(na.omit(DDct_table[,i])))
-        FCtable$SD[i] <- 2^(-sd(na.omit(DDct_table[,i])))
-        FCtable$Variance[i] <- 2^(-var(na.omit(DDct_table[,i])))
-        FCtable$SE[i] <- 2^(-SE(na.omit(DDct_table[,i])))
-        FCtable$`CI-lower`[i] <- 2^(- (as.numeric(FCtable$FC[i] - FCtable$SE[i])) )
-        FCtable$`CI-upper`[i] <- 2^(- (as.numeric(FCtable$FC[i] + FCtable$SE[i])) )
-        FCtable$IQR[i] <- 2^(-IQR(DDct_table[,i], na.rm = TRUE))
-        FCtable$Minimum[i] <- 2^(-min(na.omit(DDct_table[,i])))
-        FCtable$Maximum[i] <- 2^(-max(na.omit(DDct_table[,i])))
+        FCtable$FC[i] <- 2^(-m)
+        FCtable$Median[i] <- 2^(-median(ddct))
+        FCtable$SD[i] <- sd(ddct)
+        FCtable$Variance[i] <- var(ddct)
+        FCtable$SE[i] <- se
+        FCtable$`CI-lower`[i] <- 2^(-(m + se))
+        FCtable$`CI-upper`[i] <- 2^(-(m - se))
+        FCtable$IQR[i] <- IQR(ddct)
+        FCtable$Minimum[i] <- 2^(-max(ddct))
+        FCtable$Maximum[i] <- 2^(-min(ddct))
         
         if(FCtable$FC[i] > 1){
           FCtable$Type[i] <- paste0(c("Up-regulated"),"   ",fa(name="arrow-up", fill="blue", prefer_type = "solid")) }
@@ -1834,10 +1838,10 @@ if(interactive()){
       FCtable_plot$Comparison <- factor(FCtable_plot$Comparison, levels=FCtable_plot$Comparison)
       FC_plot <- reactive({
         req(input$col_n)
-        ggplot(FCtable_plot, aes(x=Comparison, y=as.numeric(FC)), stat="identity") +
-          geom_bar(stat="identity", aes(fill = FC < 1 )) +
+        ggplot(FCtable_plot, aes(x=Comparison, y=as.numeric(FC))) +
+          geom_bar(stat="identity", aes(fill = as.numeric(FC) < 1 )) +
           scale_fill_manual(guide=FALSE, breaks = c(TRUE,FALSE), values=c("tomato1", "dodgerblue2")) +
-          geom_errorbar(aes(x=Comparison, ymin=c(as.numeric(FC)-as.numeric(SE)), ymax=c(as.numeric(FC)+as.numeric(SE))),
+          geom_errorbar(aes(x=Comparison, ymin=as.numeric(`CI-lower`), ymax=as.numeric(`CI-upper`)),
                         width=0.8, colour="black", alpha=0.9, linewidth=1) +
           geom_hline(yintercept = 1, color="black", linewidth=1, linetype = "dashed") +
           scale_x_discrete(labels = gsub('\\s vs','\n vs', gsub('vs \\s', 'vs \n' , FCtable_plot$Comparison))) +
@@ -1894,7 +1898,7 @@ if(interactive()){
     download_foldchange <- reactive({
       download_FC_table <- foldchange()
       for(i in seq(1,nrow(download_FC_table),1)){
-        if(download_FC_table$FC[i] > 1){
+        if(as.numeric(download_FC_table$FC[i]) > 1){
           download_FC_table$Type[i] <- c("Up-regulated") }
         else{
           download_FC_table$Type[i] <- c("Down-regulated") }
@@ -1922,10 +1926,14 @@ if(interactive()){
       colnames(log2FC_table) <- c("Comparison","Type","log2FC","SE-lower","SE-upper")
       
       for(i in seq(1, ncol(DDct_table),1)){
+        
+        ddct <- na.omit(DDct_table[,i])
+        m  <- mean(ddct); se <- SE(ddct)
+        
         log2FC_table$Comparison[i] <- paste(colnames(DDct_table)[i])
-        log2FC_table$log2FC[i] <- log(2^(-mean(na.omit(DDct_table[,i]))),2)
-        log2FC_table$`SE-lower`[i] <- log( 2^(- (mean(na.omit(DDct_table[,i]))-SE(na.omit(DDct_table[,i]))) ), 2)
-        log2FC_table$`SE-upper`[i] <- log( 2^(- (mean(na.omit(DDct_table[,i]))+SE(na.omit(DDct_table[,i]))) ), 2)
+        log2FC_table$log2FC[i] <- -m
+        log2FC_table$`SE-lower`[i] <- -m - se
+        log2FC_table$`SE-upper`[i] <- -m + se
         
         if(log2FC_table$log2FC[i] > 0){
           log2FC_table$Type[i] <- paste0(c("Up-regulated"),"   ",fa(name="arrow-up", fill="blue", prefer_type = "solid")) }
@@ -1943,9 +1951,9 @@ if(interactive()){
       log2FCtable_plot$Comparison <- factor(log2FCtable_plot$Comparison, levels=log2FCtable_plot$Comparison)
       logFC_plot <- reactive({
         req(input$col_n)
-        ggplot(log2FCtable_plot, aes(x=Comparison, y=log2FC), stat="identity") +
+        ggplot(log2FCtable_plot, aes(x=Comparison, y=log2FC)) +
           geom_bar(stat="identity", aes(fill = log2FC < 0 )) +
-          scale_fill_manual(guide=FALSE, breaks = c(TRUE,FALSE), values=c("tomato1", "dodgerblue2")) +
+          scale_fill_manual(guide="none", breaks = c(TRUE,FALSE), values=c("tomato1", "dodgerblue2")) +
           geom_errorbar(aes(x=Comparison, ymin=`SE-lower`, ymax=`SE-upper`),
                         width=0.8, colour="black", alpha=0.9, linewidth=1) +
           scale_x_discrete(labels = gsub('\\s vs','\n vs', gsub('vs \\s', 'vs \n' , log2FCtable_plot$Comparison))) +
@@ -2002,7 +2010,7 @@ if(interactive()){
     download_log2foldchange <- reactive({
       download_log2FC_table <- log2foldchange()
       for(i in seq(1,nrow(download_log2FC_table),1)){
-        if(download_log2FC_table$log2FC[i] > 0){
+        if(as.numeric(download_log2FC_table$log2FC[i]) > 0){
           download_log2FC_table$Type[i] <- c("Up-regulated") }
         else{
           download_log2FC_table$Type[i] <- c("Down-regulated") }
